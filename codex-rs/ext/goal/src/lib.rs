@@ -9,6 +9,7 @@ mod metrics;
 mod runtime;
 mod steering;
 mod tool;
+mod turn_recovery;
 
 pub use api::GoalObjectiveUpdate;
 pub use api::GoalService;
