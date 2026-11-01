@@ -444,6 +444,9 @@ impl App {
             chat_widget.last_terminal_title = previous_terminal_title;
         }
         chat_widget.statusline_feature_enabled = previous.statusline_feature_enabled;
+        if replacing {
+            chat_widget.throughput = std::mem::take(&mut previous.throughput);
+        }
         if same_backend {
             chat_widget.config_panel_tui = previous.config_panel_tui.clone();
             chat_widget.config_panel_tui.mouse_scroll_speed =
