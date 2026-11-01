@@ -954,6 +954,7 @@ impl ChatWidget {
                     .unwrap_or("Standard")
                     .to_string(),
             ),
+            StatusLineItem::Throughput => self.model_throughput_label(),
             StatusLineItem::Daybreak => {
                 let (model, _) = self.selected_model_and_effort();
                 Some(if self.daybreak_enabled_for_model(&model) {
@@ -1013,6 +1014,7 @@ impl ChatWidget {
             StatusSurfacePreviewItem::EstimatedThreadCost => StatusLineItem::EstimatedThreadCost,
             StatusSurfacePreviewItem::SessionId => StatusLineItem::SessionId,
             StatusSurfacePreviewItem::FastMode => StatusLineItem::FastMode,
+            StatusSurfacePreviewItem::Throughput => StatusLineItem::Throughput,
             StatusSurfacePreviewItem::Daybreak => StatusLineItem::Daybreak,
             StatusSurfacePreviewItem::RawOutput => StatusLineItem::RawOutput,
             StatusSurfacePreviewItem::WorkspaceHeadline => StatusLineItem::WorkspaceHeadline,

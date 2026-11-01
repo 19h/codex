@@ -435,6 +435,10 @@ impl App {
                 session.is_some() && previous.thread_id().is_some();
         }
         chat_widget.fork_in_progress = previous.fork_in_progress;
+        if replacing {
+            // Live views keep their own measurements; a replacement inherits them.
+            chat_widget.throughput = std::mem::take(&mut previous.throughput);
+        }
         // Transfer the last-written terminal title to the replacement widget
         // so it knows what OSC title is currently displayed. Without this, the
         // new widget would redundantly clear and rewrite the same title, causing
