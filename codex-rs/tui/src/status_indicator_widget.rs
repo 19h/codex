@@ -33,6 +33,7 @@ use crate::motion::activity_indicator;
 use crate::render::renderable::Renderable;
 use crate::text_formatting::capitalize_first;
 use crate::text_formatting::contains_rtl_or_arabic_number;
+use crate::throughput::LiveOutputRate;
 use crate::tui::FrameRequester;
 use crate::width::display_width;
 use crate::wrapping::RtOptions;
@@ -78,6 +79,8 @@ pub(crate) struct StatusIndicatorWidget {
     inline_message: Option<String>,
     /// Hook activity may move below the status row when it cannot fit in full.
     hook_status_message: Option<String>,
+    /// Streamed output samples behind the live tokens-per-second estimate.
+    output_rate: LiveOutputRate,
     show_interrupt_hint: bool,
     interrupt_binding: Option<ShortcutHint>,
 
@@ -120,6 +123,7 @@ impl StatusIndicatorWidget {
             details_max_lines: STATUS_DETAILS_DEFAULT_MAX_LINES,
             inline_message: None,
             hook_status_message: None,
+            output_rate: LiveOutputRate::default(),
             show_interrupt_hint: true,
             interrupt_binding: Some(key_hint::plain(KeyCode::Esc).into()),
             app_event_tx,
@@ -232,6 +236,15 @@ impl StatusIndicatorWidget {
 
     pub(crate) fn update_hook_status_message(&mut self, message: Option<String>) {
         self.hook_status_message = message;
+    }
+
+    /// Records streamed output characters for the live throughput estimate.
+    pub(crate) fn record_output_delta(&mut self, chars: usize) {
+        self.output_rate.record_delta(chars, Instant::now());
+    }
+
+    pub(crate) fn reset_output_rate(&mut self) {
+        self.output_rate.reset();
     }
 
     pub(crate) fn header(&self) -> &str {
@@ -370,7 +383,18 @@ impl StatusIndicator<'_> {
         } else {
             spans.push(format!(" ({pretty_elapsed})").dim());
         }
-        // Don't let the overflow ellipsis of optional context replace part of the shortcut.
+        // Optional context must not push the shortcut into the overflow ellipsis.
+        if let Some(tps) = row.output_rate.tokens_per_second(now) {
+            let rate = format!("~{tps} tps");
+            if spans.iter().map(span_width).sum::<usize>()
+                + display_width(" · ")
+                + display_width(&rate)
+                <= usize::from(width)
+            {
+                spans.push(" · ".dim());
+                spans.push(rate.dim());
+            }
+        }
         if let Some(message) = &row.inline_message
             && spans.iter().map(span_width).sum::<usize>() < usize::from(width)
         {
@@ -412,8 +436,10 @@ impl Renderable for StatusIndicator<'_> {
         if area.is_empty() {
             return;
         }
+        let now = Instant::now();
         // Timer-only redraws can make screen readers repeat the entire status line.
-        // With animations off, elapsed time catches up on the next content or input redraw.
+        // With animations off, elapsed time and the live rate catch up on the next
+        // content or input redraw.
         let delay = if !self.row.animations_enabled {
             None
         } else if self.row.effects.progress
@@ -421,7 +447,16 @@ impl Renderable for StatusIndicator<'_> {
         {
             Some(Duration::from_millis(32))
         } else {
-            self.timer.next_tick_delay(Instant::now())
+            self.timer.next_tick_delay(now)
+        };
+        let live_rate_active =
+            self.row.animations_enabled && self.row.output_rate.tokens_per_second(now).is_some();
+        let delay = if live_rate_active {
+            Some(delay.map_or(Duration::from_secs(1), |delay| {
+                delay.min(Duration::from_secs(1))
+            }))
+        } else {
+            delay
         };
         if let Some(delay) = delay {
             self.row.frame_requester.schedule_frame_in(delay);
@@ -528,6 +563,29 @@ mod tests {
             .draw(|f| w.with_timer(&timer).render(f.area(), f.buffer_mut()))
             .expect("draw");
         insta::assert_snapshot!(terminal.backend());
+    }
+
+    #[test]
+    fn renders_live_throughput_next_to_elapsed_time() {
+        let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
+        let mut w = StatusIndicatorWidget::new(
+            AppEventSender::new(tx_raw),
+            crate::tui::FrameRequester::test_dummy(),
+            /*animations_enabled*/ false,
+            Default::default(),
+        );
+        let now = Instant::now();
+        w.output_rate
+            .record_delta(/*chars*/ 160, now - Duration::from_secs(/*secs*/ 1));
+        let timer = StatusTimer::default();
+
+        let indicator = w.with_timer(&timer);
+        let text = indicator.lines(/*width*/ 80)[0]
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(text.contains("~40 tps"), "expected live throughput: {text}");
     }
 
     #[test]
