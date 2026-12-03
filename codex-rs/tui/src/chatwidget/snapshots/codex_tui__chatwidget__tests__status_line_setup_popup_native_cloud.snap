@@ -13,7 +13,7 @@ expression: status_line_popup_snapshot(&mut chat)
   ───────────────────────
   [x] model-with-reasoning       Current model name with reasoning level
   [x] current-dir                Current working directory
-  [x] throughput                 Average model throughput over the last 30 minutes (omitted until m…
+  [x] throughput                 End-to-end output TPS for this model (last 30 minutes)
   [x] thread-name                Current thread name (omitted when unnamed)
 ↓
   GPT-5.6-Sol default · /tmp/project · ~45 tps · thread name

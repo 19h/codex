@@ -93,7 +93,6 @@ impl ChatWidget {
         self.input_queue.user_turn_pending_start = false;
         self.reset_safety_buffering_for_turn_start();
         self.turn_lifecycle.start(Instant::now());
-        self.throughput.reset_stream();
         self.transcript.reset_turn_flags();
         self.adaptive_chunking.reset();
         if self.plan_stream_controller.take().is_some() {
@@ -129,6 +128,7 @@ impl ChatWidget {
     }
 
     pub(super) fn on_replayed_task_started(&mut self, started_at: Option<i64>) {
+        self.throughput.discard_turn();
         self.on_task_started();
         if let Some(started_at) = started_at {
             let elapsed_secs = chrono::Utc::now().timestamp().saturating_sub(started_at);
@@ -342,6 +342,7 @@ impl ChatWidget {
     /// This does not clear MCP startup tracking, because MCP startup can overlap with turn cleanup
     /// and should continue to drive the bottom-pane running indicator while it is in progress.
     pub(super) fn finalize_turn(&mut self) {
+        self.throughput.discard_turn();
         self.flush_answer_and_plan_streams();
         self.flush_interrupt_activity();
         self.finish_dynamic_activity();

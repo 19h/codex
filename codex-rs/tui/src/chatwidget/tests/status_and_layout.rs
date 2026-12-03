@@ -4596,36 +4596,51 @@ async fn status_line_throughput_renders_measured_model_average() {
         "throughput".to_string(),
     ]);
 
-    chat.record_streamed_output("hello from the model");
-    tokio::time::sleep(std::time::Duration::from_millis(/*millis*/ 300)).await;
-    chat.note_model_response_completed(
-        /*total_output_tokens*/ 90, /*response_output_tokens*/ 90,
-    );
+    handle_turn_started(&mut chat, "turn-1");
+    let mut usage = make_token_info(/*total_tokens*/ 300, /*context_window*/ 1000);
+    usage.total_token_usage.output_tokens = 90;
+    usage.last_token_usage.output_tokens = 30;
+    handle_token_count(&mut chat, Some(usage.clone()));
+    handle_token_count(&mut chat, Some(usage));
+    handle_turn_completed(&mut chat, "turn-1", Some(9_000));
 
     let text = status_line_text(&chat).expect("status line with throughput");
     assert!(text.starts_with("gpt-5.2 "), "{text}");
-    assert!(text.contains(" · ~"), "{text}");
-    assert!(text.ends_with(" tps"), "{text}");
+    assert!(text.ends_with(" · ~10 tps"), "{text}");
 }
 
 #[tokio::test]
-async fn status_line_throughput_is_omitted_until_a_response_completes() {
+async fn status_line_throughput_is_omitted_until_a_turn_completes() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.2")).await;
     chat.local_settings.tui.status_line = Some(vec!["throughput".to_string()]);
     chat.refresh_status_line();
 
     assert_eq!(status_line_text(&chat), None);
 
-    chat.record_streamed_output("hello");
-    tokio::time::sleep(std::time::Duration::from_millis(/*millis*/ 300)).await;
-    chat.note_model_response_completed(
-        /*total_output_tokens*/ 30, /*response_output_tokens*/ 30,
-    );
+    handle_turn_started(&mut chat, "turn-1");
+    let mut usage = make_token_info(/*total_tokens*/ 300, /*context_window*/ 1000);
+    usage.total_token_usage.output_tokens = 30;
+    usage.last_token_usage.output_tokens = 30;
+    handle_token_count(&mut chat, Some(usage));
+    assert_eq!(status_line_text(&chat), None);
 
-    assert!(
-        status_line_text(&chat).is_some_and(|text| text.ends_with(" tps")),
-        "expected measured throughput after a completed response"
-    );
+    handle_turn_completed(&mut chat, "turn-1", Some(60_000));
+    assert_eq!(status_line_text(&chat).as_deref(), Some("~0.5 tps"));
+}
+
+#[tokio::test]
+async fn live_throughput_remains_visible_with_the_streaming_footer() {
+    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(Some("gpt-5.2")).await;
+    chat.start_turn_throughput("turn-1", Instant::now() - Duration::from_secs(8));
+    handle_turn_started(&mut chat, "turn-1");
+
+    handle_agent_message_delta(&mut chat, format!("{}\n", "x".repeat(159)));
+    chat.on_commit_tick();
+
+    assert!(!chat.bottom_pane.status_indicator_visible());
+    let frame = hook_status_frame(&chat, 100);
+    assert!(frame.contains("to interrupt · ~"), "{frame}");
+    assert!(frame.contains(" tps"), "{frame}");
 }
 
 #[tokio::test]

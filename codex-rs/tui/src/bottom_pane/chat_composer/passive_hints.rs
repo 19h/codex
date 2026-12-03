@@ -349,9 +349,19 @@ impl ChatComposer {
                 } else {
                     " to interrupt"
                 };
+                let interrupt = shortcut(key, label);
+                let with_throughput = options
+                    .turn_throughput
+                    .and_then(|turn| turn.live_tokens_per_second(Instant::now()))
+                    .map(|tps| {
+                        let mut line = interrupt.clone();
+                        line.spans
+                            .extend([" · ".dim(), crate::throughput::format_tps(tps).dim()]);
+                        line
+                    });
                 hints.add(
                     if empty { Action } else { Interrupt },
-                    [shortcut(key, label)],
+                    with_throughput.into_iter().chain([interrupt]),
                 );
             } else if empty && let Some(key) = self.footer.toggle_shortcuts_key {
                 hints.add(Shortcuts, [shortcut(key, " for shortcuts")]);

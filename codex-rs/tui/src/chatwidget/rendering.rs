@@ -394,6 +394,7 @@ impl ChatWidget {
             };
             options.rendered_selection = Some(&self.rendered_selection);
             options.image_previews = self.composer_images.as_ref();
+            options.turn_throughput = self.live_turn_throughput();
             if self.turn_lifecycle.agent_turn_running
                 && !self.statusline_disconnected
                 && self.bottom_pane.status_widget().is_none()
