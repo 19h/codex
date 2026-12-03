@@ -810,18 +810,6 @@ impl BottomPane {
 
     pub(crate) fn reset_status_timer(&mut self, elapsed: Duration) {
         self.status_timer.reset(elapsed);
-        if let Some(status) = self.status.as_mut() {
-            status.reset_output_rate();
-        }
-    }
-
-    /// Records streamed model-output characters for the live throughput
-    /// estimate shown next to the working timer.
-    pub(crate) fn record_output_delta(&mut self, chars: usize) {
-        if let Some(status) = self.status.as_mut() {
-            status.record_output_delta(chars);
-            self.request_redraw();
-        }
     }
 
     pub(crate) fn set_status_timer_origin(&mut self, started_at: Option<Instant>) {
@@ -2796,6 +2784,7 @@ impl BottomPane {
                     RenderableItem::Owned(Box::new(
                         status
                             .with_timer(&self.status_timer)
+                            .with_turn_throughput(options.turn_throughput)
                             .without_interrupt_hint(),
                     )),
                 );
@@ -2814,9 +2803,12 @@ impl BottomPane {
             }
             let mut steer_status = None;
             if let Some(status) = self.status_widget() {
-                let mut status = status.with_timer(&self.status_timer).with_insert_escape(
-                    self.composer_should_handle_vim_insert_escape(KeyCode::Esc.into()),
-                );
+                let mut status = status
+                    .with_timer(&self.status_timer)
+                    .with_turn_throughput(options.turn_throughput)
+                    .with_insert_escape(
+                        self.composer_should_handle_vim_insert_escape(KeyCode::Esc.into()),
+                    );
                 status.interrupt_binding = status
                     .interrupt_binding
                     .filter(|key| self.composer.can_show_interrupt_hint(*key));
