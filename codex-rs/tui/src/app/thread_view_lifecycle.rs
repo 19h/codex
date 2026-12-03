@@ -385,6 +385,7 @@ impl App {
         self.sync_dot_availability();
         self.config_notification_test_pending = None;
         let replacing = !matches!(next, WidgetSelection::Select(_));
+        let retiring = matches!(next, WidgetSelection::Replace(..));
         let same_backend = match &next {
             WidgetSelection::Replace(..) => true,
             WidgetSelection::Select(key) | WidgetSelection::Install(key) => {
@@ -444,8 +445,11 @@ impl App {
             chat_widget.last_terminal_title = previous_terminal_title;
         }
         chat_widget.statusline_feature_enabled = previous.statusline_feature_enabled;
-        if replacing {
+        if retiring {
+            previous.throughput.discard_turn();
             chat_widget.throughput = std::mem::take(&mut previous.throughput);
+        } else if replacing {
+            chat_widget.throughput = previous.throughput.clone_history();
         }
         if same_backend {
             chat_widget.config_panel_tui = previous.config_panel_tui.clone();
