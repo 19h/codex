@@ -36,6 +36,9 @@ BINDIR      ?= $(PREFIX)/bin
 # codex looks for codex-code-mode-host next to its own executable when it is
 # not running from a packaged install, so the two are installed side by side.
 INSTALL_BINS := codex codex-code-mode-host
+ifeq ($(shell uname -s),Linux)
+PACKAGE_RESOURCE_BINS := bwrap
+endif
 
 # The app-server daemon runs its own copy of codex from a package under
 # CODEX_HOME. `install-daemon` stages the release build as a package and lets
@@ -115,7 +118,8 @@ ifneq ($(DAEMON),0)
 endif
 
 # The package version comes from the binary itself so this also works without
-# repeating VERSION. ripgrep is reused from the daemon's current package.
+# repeating VERSION. Helper binaries are reused from the daemon's current
+# package, with a system installation as the fallback.
 install-daemon: ## Select the last release build for the app-server daemon (restarts it)
 	@set -e; \
 	if [ ! -e "$(DAEMON_ROOT)/current" ]; then \
@@ -132,10 +136,18 @@ install-daemon: ## Select the last release build for the app-server daemon (rest
 	if [ -z "$$rg" ]; then \
 	  echo "error: the daemon package needs ripgrep (rg)" >&2; exit 1; \
 	fi; \
+	bwrap="$(DAEMON_ROOT)/current/codex-resources/bwrap"; \
+	[ -x "$$bwrap" ] || bwrap="$$(command -v bwrap || true)"; \
+	if [ -n "$(PACKAGE_RESOURCE_BINS)" ] && [ -z "$$bwrap" ]; then \
+	  echo "error: the daemon package needs bubblewrap (bwrap)" >&2; exit 1; \
+	fi; \
 	version="$$("$(TARGET_DIR)/release/codex" --version | awk '{ print $$NF }')"; \
 	rm -rf "$(PACKAGE_DIR)"; \
-	mkdir -p "$(PACKAGE_DIR)/bin" "$(PACKAGE_DIR)/codex-path"; \
+	mkdir -p "$(PACKAGE_DIR)/bin" "$(PACKAGE_DIR)/codex-path" "$(PACKAGE_DIR)/codex-resources"; \
 	install -m 755 $(foreach b,$(INSTALL_BINS),"$(TARGET_DIR)/release/$(b)") "$(PACKAGE_DIR)/bin/"; \
+	if [ -n "$(PACKAGE_RESOURCE_BINS)" ]; then \
+	  install -m 755 "$$bwrap" "$(PACKAGE_DIR)/codex-resources/bwrap"; \
+	fi; \
 	install -m 755 "$$rg" "$(PACKAGE_DIR)/codex-path/rg"; \
 	printf '{\n  "layoutVersion": 1,\n  "version": "%s",\n  "target": "%s",\n  "variant": "codex",\n  "entrypoint": "bin/codex",\n  "pathDir": "codex-path"\n}\n' \
 	  "$$version" "$(HOST_TRIPLE)" > "$(PACKAGE_DIR)/codex-package.json"; \
