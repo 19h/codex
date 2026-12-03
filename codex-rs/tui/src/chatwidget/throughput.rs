@@ -1,57 +1,52 @@
-//! Output-throughput bookkeeping for `ChatWidget`.
-//!
-//! The status row shows a live estimate while the model streams, and the status
-//! line can show a rolling 30-minute average for the current model. This module
-//! connects protocol deltas and token-usage notifications to those trackers.
+//! Connects live turn notifications to the throughput display.
 
+use std::time::Duration;
 use std::time::Instant;
 
 use super::ChatWidget;
-use crate::bottom_pane::StatusLineItem;
+use crate::throughput::TurnThroughput;
 use crate::throughput::format_tps;
 
 impl ChatWidget {
-    /// Feeds streamed model output into the live and rolling throughput
-    /// trackers. The live estimate lives in the status row so it can decay as
-    /// output ages out of its short window.
-    pub(super) fn record_streamed_output(&mut self, delta: &str) {
-        let chars = delta.chars().count();
-        if chars == 0 {
-            return;
-        }
-        self.throughput.record_stream_delta(chars, Instant::now());
-        self.bottom_pane.record_output_delta(chars);
+    pub(super) fn start_turn_throughput(&mut self, turn_id: &str, now: Instant) {
+        let model = self.current_model().to_owned();
+        let baseline = self
+            .token_info
+            .as_ref()
+            .and_then(|info| u64::try_from(info.total_token_usage.output_tokens).ok())
+            .or_else(|| (!self.turn_lifecycle.has_turn_history).then_some(0));
+        self.throughput.start_turn(turn_id, &model, baseline, now);
     }
 
-    /// Records the exact output-token count for a completed model response and
-    /// refreshes the status line when it displays throughput.
-    pub(super) fn note_model_response_completed(
-        &mut self,
-        total_output_tokens: u64,
-        response_output_tokens: u64,
-    ) {
-        let model = self.current_model().to_string();
-        self.throughput.complete_response(
-            &model,
-            total_output_tokens,
-            response_output_tokens,
-            Instant::now(),
-        );
+    pub(super) fn tick_throughput(&mut self, now: Instant) {
         if self
-            .status_line_items_with_invalids()
-            .0
-            .contains(&StatusLineItem::Throughput)
+            .throughput
+            .next_expiration()
+            .is_some_and(|expires_at| now >= expires_at)
         {
+            self.throughput.prune(now);
             self.refresh_status_line();
         }
+        if let Some(expires_at) = self.throughput.next_expiration() {
+            self.frame_requester
+                .schedule_frame_in(expires_at.saturating_duration_since(now));
+        }
+        // The working row can be replaced by the streaming transcript.
+        if self.bottom_pane.status_widget().is_none() && self.live_turn_throughput().is_some() {
+            self.frame_requester
+                .schedule_frame_in(Duration::from_secs(1));
+        }
     }
 
-    /// Returns the rolling average throughput label for the current model, for
-    /// example `~45 tps`.
+    pub(super) fn live_turn_throughput(&self) -> Option<&TurnThroughput> {
+        self.throughput
+            .active_turn()
+            .filter(|_| self.turn_lifecycle.agent_turn_running && !self.statusline_disconnected)
+    }
+
     pub(super) fn model_throughput_label(&self) -> Option<String> {
-        format_tps(
-            self.throughput
-                .average_tokens_per_second(self.current_model(), Instant::now())?,
-        )
+        self.throughput
+            .average_tokens_per_second(self.current_model(), Instant::now())
+            .map(format_tps)
     }
 }

@@ -127,11 +127,11 @@ impl ChatWidget {
             }
             ServerNotification::ThreadTokenUsageUpdated(notification) => {
                 let info = token_usage_info_from_app_server(notification.token_usage);
-                if !from_replay {
-                    self.note_model_response_completed(
-                        info.total_token_usage.output_tokens.max(0) as u64,
-                        info.last_token_usage.output_tokens.max(0) as u64,
-                    );
+                if !from_replay
+                    && let Ok(total) = u64::try_from(info.total_token_usage.output_tokens)
+                    && self.throughput.record_usage(&notification.turn_id, total)
+                {
+                    self.request_redraw();
                 }
                 self.set_token_info(Some(info));
             }
@@ -187,6 +187,9 @@ impl ChatWidget {
                 }
             }
             ServerNotification::TurnStarted(notification) => {
+                if !from_replay {
+                    self.start_turn_throughput(&notification.turn.id, Instant::now());
+                }
                 // Recovery can intercept the previous completion while this start is buffered.
                 // Finish that reply before the turn reset clears its item key.
                 if self.uses_cloud_stream_keys()
@@ -288,7 +291,8 @@ impl ChatWidget {
                         ))
                 {
                     if !from_replay {
-                        self.record_streamed_output(&notification.delta);
+                        self.throughput
+                            .record_stream_delta(&notification.turn_id, &notification.delta);
                     }
                     self.on_keyed_agent_message_delta(
                         (notification.turn_id, notification.item_id),
@@ -299,7 +303,8 @@ impl ChatWidget {
             ServerNotification::PlanDelta(notification) => {
                 self.restore_realtime_transcripts_before_turn(&notification.turn_id);
                 if !from_replay {
-                    self.record_streamed_output(&notification.delta);
+                    self.throughput
+                        .record_stream_delta(&notification.turn_id, &notification.delta);
                 }
                 self.on_plan_delta(notification.delta);
             }
@@ -310,9 +315,6 @@ impl ChatWidget {
                 ) && self.status_state.reasoning_item_id.as_deref()
                     == Some(&notification.item_id)
                 {
-                    if !from_replay && !self.config.show_raw_agent_reasoning {
-                        self.record_streamed_output(&notification.delta);
-                    }
                     self.on_agent_reasoning_delta(notification.delta);
                 }
             }
@@ -322,9 +324,9 @@ impl ChatWidget {
                     &notification.item_id,
                 ) && self.status_state.reasoning_item_id.as_deref()
                     == Some(&notification.item_id);
-                if is_active_reasoning_item && !from_replay && self.config.show_raw_agent_reasoning
-                {
-                    self.record_streamed_output(&notification.delta);
+                if is_active_reasoning_item && !from_replay {
+                    self.throughput
+                        .record_stream_delta(&notification.turn_id, &notification.delta);
                 }
                 if self.config.show_raw_agent_reasoning && is_active_reasoning_item {
                     self.on_agent_reasoning_delta(notification.delta);
@@ -630,6 +632,14 @@ impl ChatWidget {
         notification: TurnCompletedNotification,
         replay_kind: Option<ReplayKind>,
     ) {
+        if replay_kind.is_none() && notification.turn.status != TurnStatus::InProgress {
+            self.throughput.finish_turn(
+                &notification.turn.id,
+                notification.turn.status == TurnStatus::Completed,
+                notification.turn.duration_ms,
+                Instant::now(),
+            );
+        }
         if replay_kind.is_none()
             && notification.turn.status != TurnStatus::InProgress
             && self.turn_lifecycle.admitted_turn_id.as_deref()

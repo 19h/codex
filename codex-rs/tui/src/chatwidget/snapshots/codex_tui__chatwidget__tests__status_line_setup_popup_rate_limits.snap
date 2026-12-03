@@ -13,7 +13,7 @@ expression: status_line_popup_snapshot(&mut chat)
   [x] weekly-limit          Remaining usage on the weekly usage limit (omitted when unavailable)
   [ ] model                 Current model name
   [ ] model-with-reasoning  Current model name with reasoning level
-  [ ] throughput            Average model throughput over the last 30 minutes (omitted until measur…
+  [ ] throughput            End-to-end output TPS for this model (last 30 minutes)
   [ ] reasoning             Current reasoning level
 ↓
   monthly 65% left · weekly 50% left

@@ -12,7 +12,7 @@ expression: status_line_popup_snapshot(&mut chat)
   [x] workspace-headline    Workspace notification headline (Enterprise workspaces only; omitted wh…
   [ ] model                 Current model name
   [ ] model-with-reasoning  Current model name with reasoning level
-  [ ] throughput            Average model throughput over the last 30 minutes (omitted until measur…
+  [ ] throughput            End-to-end output TPS for this model (last 30 minutes)
   [ ] reasoning             Current reasoning level
   [ ] current-dir           Current working directory
 ↓

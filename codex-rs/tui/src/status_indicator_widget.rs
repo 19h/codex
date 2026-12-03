@@ -33,7 +33,8 @@ use crate::motion::activity_indicator;
 use crate::render::renderable::Renderable;
 use crate::text_formatting::capitalize_first;
 use crate::text_formatting::contains_rtl_or_arabic_number;
-use crate::throughput::LiveOutputRate;
+use crate::throughput::TurnThroughput;
+use crate::throughput::format_tps;
 use crate::tui::FrameRequester;
 use crate::width::display_width;
 use crate::wrapping::RtOptions;
@@ -79,8 +80,6 @@ pub(crate) struct StatusIndicatorWidget {
     inline_message: Option<String>,
     /// Hook activity may move below the status row when it cannot fit in full.
     hook_status_message: Option<String>,
-    /// Streamed output samples behind the live tokens-per-second estimate.
-    output_rate: LiveOutputRate,
     show_interrupt_hint: bool,
     interrupt_binding: Option<ShortcutHint>,
 
@@ -123,7 +122,6 @@ impl StatusIndicatorWidget {
             details_max_lines: STATUS_DETAILS_DEFAULT_MAX_LINES,
             inline_message: None,
             hook_status_message: None,
-            output_rate: LiveOutputRate::default(),
             show_interrupt_hint: true,
             interrupt_binding: Some(key_hint::plain(KeyCode::Esc).into()),
             app_event_tx,
@@ -238,15 +236,6 @@ impl StatusIndicatorWidget {
         self.hook_status_message = message;
     }
 
-    /// Records streamed output characters for the live throughput estimate.
-    pub(crate) fn record_output_delta(&mut self, chars: usize) {
-        self.output_rate.record_delta(chars, Instant::now());
-    }
-
-    pub(crate) fn reset_output_rate(&mut self) {
-        self.output_rate.reset();
-    }
-
     pub(crate) fn header(&self) -> &str {
         &self.header.text
     }
@@ -270,6 +259,7 @@ impl StatusIndicatorWidget {
             timer,
             interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint),
             escape_leaves_insert_mode: false,
+            turn_throughput: None,
         }
     }
 
@@ -307,9 +297,15 @@ pub(crate) struct StatusIndicator<'a> {
     escape_leaves_insert_mode: bool,
     row: &'a StatusIndicatorWidget,
     timer: &'a StatusTimer,
+    turn_throughput: Option<&'a TurnThroughput>,
 }
 
-impl StatusIndicator<'_> {
+impl<'a> StatusIndicator<'a> {
+    pub(crate) fn with_turn_throughput(mut self, turn: Option<&'a TurnThroughput>) -> Self {
+        self.turn_throughput = turn;
+        self
+    }
+
     pub(crate) fn with_insert_escape(mut self, escape_leaves_insert_mode: bool) -> Self {
         self.escape_leaves_insert_mode = escape_leaves_insert_mode;
         self
@@ -384,8 +380,11 @@ impl StatusIndicator<'_> {
             spans.push(format!(" ({pretty_elapsed})").dim());
         }
         // Optional context must not push the shortcut into the overflow ellipsis.
-        if let Some(tps) = row.output_rate.tokens_per_second(now) {
-            let rate = format!("~{tps} tps");
+        if let Some(tps) = self
+            .turn_throughput
+            .and_then(|turn| turn.live_tokens_per_second(now))
+        {
+            let rate = format_tps(tps);
             if spans.iter().map(span_width).sum::<usize>()
                 + display_width(" · ")
                 + display_width(&rate)
@@ -449,8 +448,7 @@ impl Renderable for StatusIndicator<'_> {
         } else {
             self.timer.next_tick_delay(now)
         };
-        let live_rate_active =
-            self.row.animations_enabled && self.row.output_rate.tokens_per_second(now).is_some();
+        let live_rate_active = self.row.animations_enabled && self.turn_throughput.is_some();
         let delay = if live_rate_active {
             Some(delay.map_or(Duration::from_secs(1), |delay| {
                 delay.min(Duration::from_secs(1))
@@ -575,17 +573,24 @@ mod tests {
             Default::default(),
         );
         let now = Instant::now();
-        w.output_rate
-            .record_delta(/*chars*/ 160, now - Duration::from_secs(/*secs*/ 1));
+        w.prepare_frame(now);
+        let mut history = crate::throughput::ModelThroughputHistory::default();
+        history.start_turn("turn", "model", Some(0), now - Duration::from_secs(8));
+        history.record_stream_delta("turn", &"x".repeat(160));
         let timer = StatusTimer::default();
 
-        let indicator = w.with_timer(&timer);
+        let indicator = w
+            .with_timer(&timer)
+            .with_turn_throughput(history.active_turn());
         let text = indicator.lines(/*width*/ 80)[0]
             .spans
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>();
-        assert!(text.contains("~40 tps"), "expected live throughput: {text}");
+        assert!(
+            text.contains("~5.0 tps"),
+            "expected live throughput: {text}"
+        );
     }
 
     #[test]
