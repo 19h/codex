@@ -225,6 +225,7 @@ impl ChatWidget {
         }
         let has_turn_history =
             previous_thread_id == self.thread_id && self.turn_lifecycle.has_turn_history;
+        self.throughput.discard_turn();
         self.turn_lifecycle.reset_thread();
         self.turn_lifecycle.has_turn_history = has_turn_history;
         self.safety_recourse = None;
@@ -460,6 +461,7 @@ impl ChatWidget {
         retained_turns: &[Turn],
     ) {
         self.current_rollout_path = rollout_path;
+        self.throughput.discard_turn();
         self.clear_background_terminals();
         self.input_queue.clear();
         self.reset_realtime_conversation();

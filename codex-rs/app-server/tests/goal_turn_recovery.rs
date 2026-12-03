@@ -48,7 +48,12 @@ async fn rejected_goal_turns_start_fresh_turns_until_completion(code: &str) -> R
         .collect();
     scripts.push(responses::sse(vec![
         responses::ev_response_created("recovered"),
-        responses::ev_function_call("complete-goal", "update_goal", r#"{"status":"complete"}"#),
+        responses::ev_function_call_with_namespace(
+            "complete-goal",
+            "goals",
+            "update_goal",
+            r#"{"status":"complete"}"#,
+        ),
         responses::ev_completed("recovered"),
     ]));
     scripts.push(responses::sse(vec![
@@ -165,7 +170,12 @@ async fn rejected_turn_continues_unfinished_work_without_active_goal(
     if complete_goal {
         scripts.push(responses::sse(vec![
             responses::ev_response_created("complete-goal"),
-            responses::ev_function_call("complete", "update_goal", r#"{"status":"complete"}"#),
+            responses::ev_function_call_with_namespace(
+                "complete",
+                "goals",
+                "update_goal",
+                r#"{"status":"complete"}"#,
+            ),
             responses::ev_completed("complete-goal"),
         ]));
     }
@@ -294,8 +304,9 @@ async fn stopped_work_is_not_recovered(goal_status: Option<&str>, code: &str) ->
     if let Some(status) = goal_status {
         scripts.push(responses::sse(vec![
             responses::ev_response_created("stop-goal"),
-            responses::ev_function_call(
+            responses::ev_function_call_with_namespace(
                 "stop",
+                "goals",
                 "update_goal",
                 &json!({"status": status}).to_string(),
             ),

@@ -437,6 +437,7 @@ impl App {
         chat_widget.fork_in_progress = previous.fork_in_progress;
         if replacing {
             // Live views keep their own measurements; a replacement inherits them.
+            previous.throughput.discard_turn();
             chat_widget.throughput = std::mem::take(&mut previous.throughput);
         }
         // Transfer the last-written terminal title to the replacement widget

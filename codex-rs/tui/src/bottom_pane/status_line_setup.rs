@@ -62,7 +62,7 @@ pub(crate) enum StatusLineItem {
     /// Model name with reasoning level and processing tier.
     ModelWithReasoning,
 
-    /// Average output throughput for the current model over the last 30 minutes.
+    /// End-to-end output throughput across this model's completed turns.
     #[strum(to_string = "throughput", serialize = "tps", serialize = "model-tps")]
     Throughput,
 
@@ -230,9 +230,7 @@ impl StatusLineItem {
             }
             StatusLineItem::SessionId => "Current thread identifier (omitted until thread starts)",
             StatusLineItem::FastMode => "Effective processing tier for the current model",
-            StatusLineItem::Throughput => {
-                "Average model throughput over the last 30 minutes (omitted until measured)"
-            }
+            StatusLineItem::Throughput => "End-to-end output TPS for this model (last 30 minutes)",
             StatusLineItem::Daybreak => "Whether Daybreak is enabled for this thread",
             StatusLineItem::RawOutput => "Whether raw scrollback mode is active",
             StatusLineItem::ThreadName => "Current thread name (omitted when unnamed)",
