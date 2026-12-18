@@ -29,7 +29,7 @@ impl Session {
         expected_turn_id: &str,
     ) -> Option<crate::TurnStartOptions> {
         let active = self.active_turn.lock().await;
-        let task = active.as_ref()?.task.as_ref()?;
+        let task = active.as_ref()?.task()?;
         if task.turn_context.sub_id != expected_turn_id || task.cancellation_token.is_cancelled() {
             return None;
         }
